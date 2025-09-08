@@ -155,3 +155,49 @@ class SectionQuestion(models.Model):
     
     def __str__(self):
         return f"{self.section} - {self.question}"
+
+
+class ActivityLog(models.Model):
+    """Model to track user activities for admin monitoring"""
+    ACTION_CHOICES = (
+        ('CREATE', 'Create'),
+        ('UPDATE', 'Update'),
+        ('DELETE', 'Delete'),
+        ('LOGIN', 'Login'),
+        ('LOGOUT', 'Logout'),
+        ('GENERATE', 'Generate'),
+        ('DOWNLOAD', 'Download'),
+    )
+    
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='activity_logs')
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES)
+    model_name = models.CharField(max_length=100, blank=True, null=True)
+    object_id = models.PositiveIntegerField(blank=True, null=True)
+    description = models.TextField(blank=True, null=True)
+    ip_address = models.GenericIPAddressField(blank=True, null=True)
+    user_agent = models.TextField(blank=True, null=True)
+    timestamp = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+        ordering = ['-timestamp']
+    
+    def __str__(self):
+        return f"{self.user.email} - {self.action} - {self.timestamp}"
+
+
+class AIPromptTemplate(models.Model):
+    """Model to store reusable AI prompt templates"""
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True, null=True)
+    subject = models.ForeignKey(Subject, on_delete=models.CASCADE, related_name='prompt_templates', blank=True, null=True)
+    template_content = models.TextField()
+    is_public = models.BooleanField(default=False)
+    created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='prompt_templates')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        ordering = ['name']
+    
+    def __str__(self):
+        return self.name

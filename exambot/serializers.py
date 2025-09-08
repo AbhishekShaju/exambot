@@ -2,7 +2,7 @@ from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from .models import Subject, Topic, Question, QuestionPaper, QuestionPaperSection, SectionQuestion
+from .models import Subject, Topic, Question, QuestionPaper, QuestionPaperSection, SectionQuestion, ActivityLog, AIPromptTemplate
 
 User = get_user_model()
 
@@ -33,12 +33,12 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         # Remove password2 from the data
         validated_data.pop('password2', None)
-        # Set username to email
-        validated_data['username'] = validated_data['email']
         user = User.objects.create_user(**validated_data)
         return user
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+    username_field = 'email'
+    
     @classmethod
     def get_token(cls, user):
         token = super().get_token(user)
@@ -174,3 +174,24 @@ class QuestionPaperGenerateSerializer(serializers.Serializer):
                     )
                     
         return data
+
+class ActivityLogSerializer(serializers.ModelSerializer):
+    user_email = serializers.CharField(source='user.email', read_only=True)
+    action_display = serializers.CharField(source='get_action_display', read_only=True)
+    
+    class Meta:
+        model = ActivityLog
+        fields = '__all__'
+
+class AIPromptTemplateSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(source='created_by.get_full_name', read_only=True)
+    subject_name = serializers.CharField(source='subject.name', read_only=True)
+    
+    class Meta:
+        model = AIPromptTemplate
+        fields = '__all__'
+        read_only_fields = ('created_by', 'created_at', 'updated_at')
+    
+    def create(self, validated_data):
+        validated_data['created_by'] = self.context['request'].user
+        return super().create(validated_data)

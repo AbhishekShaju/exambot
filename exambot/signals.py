@@ -19,8 +19,5 @@ def save_user_profile(sender, instance, **kwargs):
     """
     Signal to save the user profile whenever the user is saved.
     """
-    # Ensure the user's email is used as the username
-    if instance.email != instance.username:
-        instance.username = instance.email
-        # Avoid recursion by using update()
-        User.objects.filter(pk=instance.pk).update(username=instance.email)
+    # Since we use email as the unique identifier, no additional processing needed
+    pass

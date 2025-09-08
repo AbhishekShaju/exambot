@@ -38,7 +38,8 @@ except ImportError:
 
 from .models import (
     User, Subject, Topic, Question, 
-    QuestionPaper, QuestionPaperSection, SectionQuestion
+    QuestionPaper, QuestionPaperSection, SectionQuestion,
+    ActivityLog, AIPromptTemplate
 )
 
 
@@ -182,6 +183,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
 
 @api_view(['POST'])
+@permission_classes([permissions.AllowAny])
 def register_user(request):
     if request.method == 'POST':
         serializer = UserRegistrationSerializer(data=request.data)
@@ -331,29 +333,13 @@ class GenerateQuestionPaperView(APIView):
         serializer = QuestionPaperGenerateSerializer(data=request.data)
         if serializer.is_valid():
             try:
-                # Get subject and topics
-                subject = Subject.objects.get(id=serializer.validated_data['subject_id'])
-                topics = Topic.objects.filter(id__in=serializer.validated_data.get('topic_ids', []))
+                from .ai_service import QuestionPaperAIService
                 
-                # Prepare prompt for OpenAI
-                prompt = self._prepare_prompt(serializer.validated_data, subject, topics)
+                # Create AI service instance
+                ai_service = QuestionPaperAIService(request.user)
                 
-                # Call OpenAI API
-                response = openai.ChatCompletion.create(
-                    model="gpt-3.5-turbo",
-                    messages=[
-                        {"role": "system", "content": "You are a helpful assistant that generates exam questions."},
-                        {"role": "user", "content": prompt}
-                    ]
-                )
-                
-                # Parse the response and create question paper
-                generated_content = response.choices[0].message.content
-                question_paper = self._create_question_paper(serializer.validated_data, subject, topics)
-                
-                # Create sections and questions from the generated content
-                sections_data = json.loads(generated_content)
-                self._create_sections_and_questions(question_paper, sections_data, generated_content)
+                # Generate question paper with AI
+                question_paper = ai_service.create_ai_question_paper(serializer.validated_data)
                 
                 # Return the created question paper
                 return Response(
@@ -365,65 +351,7 @@ class GenerateQuestionPaperView(APIView):
                 return Response(
                     {'error': str(e)},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
-                )  
-    def _prepare_prompt(self, data, subject, topics):
-        # Prepare the prompt for OpenAI based on the request data
-        prompt_parts = [
-            f"Generate a question paper for {subject.name} with the following specifications:",
-            f"Total Marks: {data['total_marks']}",
-            f"Duration: {data['duration_minutes']} minutes",
-            ""
-        ]
-        
-        # Add topics if specified
-        if topics:
-            topic_names = ", ".join([topic.name for topic in topics])
-            prompt_parts.append(f"Topics to cover: {topic_names}")
-        
-        # Add sections
-        for i, section in enumerate(data['sections'], 1):
-            prompt_parts.append(f"\nSection {i}: {section['title']}")
-            for q in section['questions']:
-                prompt_parts.append(
-                    f"- {q['count']} {q['difficulty']} {q['type']} question(s)"
                 )
-        
-        return "\n".join(prompt_parts)
-    
-    def _create_question_paper(self, data, subject, topics):
-        """
-        Create a new question paper in the database.
-        
-        Args:
-            data (dict): The validated data from the serializer
-            subject (Subject): The subject for the question paper
-            topics (list): List of topics for the question paper
-            
-        Returns:
-            QuestionPaper: The created question paper
-        """
-        question_paper = QuestionPaper.objects.create(
-            title=data['title'],
-            description=data.get('description', ''),
-            subject=subject,
-            total_marks=data['total_marks'],
-            duration_minutes=data['duration_minutes'],
-            instructions=data.get('instructions', ''),
-            created_by=self.request.user
-        )
-        
-        # Add topics to the question paper
-        if topics:
-            question_paper.topics.set(topics)
-            
-        return question_paper
-    
-    def _create_sections_and_questions(self, question_paper, sections_data, generated_questions):
-        """
-        Create sections and associate questions with the question paper.
-        """
-        # Implementation will go here
-        pass
         
     def get(self, request, pk):
         if not REPORTLAB_AVAILABLE:
@@ -533,3 +461,214 @@ class GenerateQuestionPaperView(APIView):
                 {'error': f'Failed to generate PDF: {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+
+# Admin Views
+class AdminDashboardView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminUser]
+    
+    def get(self, request):
+        """Get admin dashboard statistics"""
+        try:
+            # Get statistics
+            total_users = User.objects.count()
+            total_teachers = User.objects.filter(user_type='TEACHER').count()
+            total_subjects = Subject.objects.count()
+            total_questions = Question.objects.count()
+            total_question_papers = QuestionPaper.objects.count()
+            
+            # Recent activity
+            recent_activities = ActivityLog.objects.select_related('user')[:10]
+            
+            # Active users (logged in within last 30 days)
+            from django.utils import timezone
+            from datetime import timedelta
+            thirty_days_ago = timezone.now() - timedelta(days=30)
+            active_users = User.objects.filter(
+                activity_logs__action='LOGIN',
+                activity_logs__timestamp__gte=thirty_days_ago
+            ).distinct().count()
+            
+            return Response({
+                'statistics': {
+                    'total_users': total_users,
+                    'total_teachers': total_teachers,
+                    'total_subjects': total_subjects,
+                    'total_questions': total_questions,
+                    'total_question_papers': total_question_papers,
+                    'active_users': active_users,
+                },
+                'recent_activities': [
+                    {
+                        'id': log.id,
+                        'user': log.user.email,
+                        'action': log.get_action_display(),
+                        'description': log.description,
+                        'timestamp': log.timestamp,
+                    }
+                    for log in recent_activities
+                ]
+            })
+        except Exception as e:
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+class AdminUserManagementView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminUser]
+    
+    def get(self, request):
+        """Get all users for admin management"""
+        users = User.objects.all().order_by('-date_joined')
+        serializer = UserSerializer(users, many=True)
+        return Response(serializer.data)
+    
+    def patch(self, request, user_id):
+        """Update user status (activate/deactivate)"""
+        try:
+            user = User.objects.get(id=user_id)
+            action = request.data.get('action')
+            
+            if action == 'activate':
+                user.is_active = True
+                user.save()
+                log_activity(
+                    user=request.user,
+                    action='UPDATE',
+                    model_name='User',
+                    object_id=user.id,
+                    description=f'Activated user {user.email}',
+                    request=request
+                )
+                return Response({'message': 'User activated successfully'})
+            
+            elif action == 'deactivate':
+                user.is_active = False
+                user.save()
+                log_activity(
+                    user=request.user,
+                    action='UPDATE',
+                    model_name='User',
+                    object_id=user.id,
+                    description=f'Deactivated user {user.email}',
+                    request=request
+                )
+                return Response({'message': 'User deactivated successfully'})
+            
+            else:
+                return Response(
+                    {'error': 'Invalid action'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+                
+        except User.DoesNotExist:
+            return Response(
+                {'error': 'User not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+
+class ActivityLogView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminUser]
+    
+    def get(self, request):
+        """Get activity logs with filtering"""
+        logs = ActivityLog.objects.select_related('user').all()
+        
+        # Filter by user if provided
+        user_id = request.query_params.get('user_id')
+        if user_id:
+            logs = logs.filter(user_id=user_id)
+        
+        # Filter by action if provided
+        action = request.query_params.get('action')
+        if action:
+            logs = logs.filter(action=action)
+        
+        # Filter by date range if provided
+        start_date = request.query_params.get('start_date')
+        end_date = request.query_params.get('end_date')
+        if start_date:
+            logs = logs.filter(timestamp__gte=start_date)
+        if end_date:
+            logs = logs.filter(timestamp__lte=end_date)
+        
+        # Pagination
+        from django.core.paginator import Paginator
+        page_size = int(request.query_params.get('page_size', 20))
+        page_number = int(request.query_params.get('page', 1))
+        
+        paginator = Paginator(logs, page_size)
+        page_obj = paginator.get_page(page_number)
+        
+        return Response({
+            'results': [
+                {
+                    'id': log.id,
+                    'user': log.user.email,
+                    'action': log.get_action_display(),
+                    'model_name': log.model_name,
+                    'object_id': log.object_id,
+                    'description': log.description,
+                    'ip_address': log.ip_address,
+                    'timestamp': log.timestamp,
+                }
+                for log in page_obj
+            ],
+            'count': paginator.count,
+            'num_pages': paginator.num_pages,
+            'current_page': page_number,
+        })
+
+
+# AI Prompt Template Views
+class AIPromptTemplateViewSet(viewsets.ModelViewSet):
+    queryset = AIPromptTemplate.objects.all()
+    permission_classes = [IsAuthenticated]
+    
+    def get_queryset(self):
+        from django.db import models
+        queryset = AIPromptTemplate.objects.all()
+        
+        # Non-admin users can only see public templates and their own
+        if not (self.request.user.is_staff or self.request.user.user_type == 'ADMIN'):
+            queryset = queryset.filter(
+                models.Q(is_public=True) | models.Q(created_by=self.request.user)
+            )
+        
+        # Filter by subject if provided
+        subject_id = self.request.query_params.get('subject_id')
+        if subject_id:
+            queryset = queryset.filter(subject_id=subject_id)
+        
+        return queryset
+    
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+# Utility function to log activities
+def log_activity(user, action, model_name=None, object_id=None, description=None, request=None):
+    """Helper function to log user activities"""
+    ip_address = None
+    user_agent = None
+    
+    if request:
+        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+        if x_forwarded_for:
+            ip_address = x_forwarded_for.split(',')[0]
+        else:
+            ip_address = request.META.get('REMOTE_ADDR')
+        user_agent = request.META.get('HTTP_USER_AGENT', '')
+    
+    ActivityLog.objects.create(
+        user=user,
+        action=action,
+        model_name=model_name,
+        object_id=object_id,
+        description=description,
+        ip_address=ip_address,
+        user_agent=user_agent
+    )
