@@ -1,10 +1,10 @@
 import os
 import json
 try:
-    import openai
-    OPENAI_AVAILABLE = True
+    import google.generativeai as genai
+    GEMINI_AVAILABLE = True
 except ImportError:
-    OPENAI_AVAILABLE = False
+    GEMINI_AVAILABLE = False
 from django.conf import settings
 from django.shortcuts import get_object_or_404
 from django.http import HttpResponse
@@ -324,9 +324,9 @@ class GenerateQuestionPaperView(APIView):
     permission_classes = [IsAuthenticated]
     
     def post(self, request):
-        if not OPENAI_AVAILABLE:
+        if not GEMINI_AVAILABLE:
             return Response(
-                {'error': 'OpenAI integration is not available. Please install the openai package.'},
+                {'error': 'Gemini integration is not available. Please install the google-generativeai package.'},
                 status=status.HTTP_501_NOT_IMPLEMENTED
             )
             
@@ -650,6 +650,35 @@ class AIPromptTemplateViewSet(viewsets.ModelViewSet):
 
 
 # Utility function to log activities
+@api_view(['GET'])
+@permission_classes([permissions.AllowAny])
+def test_gemini_api(request):
+    """Test endpoint to verify Gemini AI integration"""
+    try:
+        if not GEMINI_AVAILABLE:
+            return Response({
+                'status': 'error',
+                'message': 'Gemini AI package not installed'
+            }, status=status.HTTP_501_NOT_IMPLEMENTED)
+        
+        from .ai_service import AIQuestionGenerator
+        
+        # Try to initialize the AI generator
+        ai_generator = AIQuestionGenerator()
+        
+        return Response({
+            'status': 'success',
+            'message': 'Gemini AI integration is working!',
+            'model': 'gemini-pro'
+        })
+        
+    except Exception as e:
+        return Response({
+            'status': 'error',
+            'message': f'Gemini AI integration failed: {str(e)}'
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 def log_activity(user, action, model_name=None, object_id=None, description=None, request=None):
     """Helper function to log user activities"""
     ip_address = None

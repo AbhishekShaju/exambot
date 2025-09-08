@@ -41,4 +41,7 @@ urlpatterns = [
     path('admin/users/', views.AdminUserManagementView.as_view(), name='admin-users'),
     path('admin/users/<int:user_id>/', views.AdminUserManagementView.as_view(), name='admin-user-detail'),
     path('admin/activity-logs/', views.ActivityLogView.as_view(), name='admin-activity-logs'),
+    
+    # Test endpoints
+    path('test-gemini/', views.test_gemini_api, name='test-gemini'),
 ]

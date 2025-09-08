@@ -187,8 +187,8 @@ if find_spec('drf_yasg'):
 CORS_ALLOW_ALL_ORIGINS = True  # For development only
 CORS_ALLOW_CREDENTIALS = True
 
-# OpenAI Settings
-OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
+# Google Gemini Settings
+GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
 
 # Email Backend (for password reset)
 EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'  # For development only

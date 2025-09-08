@@ -1,16 +1,26 @@
 import json
-import openai
+try:
+    import google.generativeai as genai
+    GEMINI_AVAILABLE = True
+except ImportError:
+    GEMINI_AVAILABLE = False
 from django.conf import settings
 from typing import List, Dict, Any
 from .models import Subject, Topic, Question
 
 class AIQuestionGenerator:
-    """Service class for generating questions using OpenAI API"""
+    """Service class for generating questions using Google Gemini API"""
     
     def __init__(self):
-        openai.api_key = getattr(settings, 'OPENAI_API_KEY', None)
-        if not openai.api_key:
-            raise ValueError("OpenAI API key not configured")
+        if not GEMINI_AVAILABLE:
+            raise ValueError("Google Generative AI package not installed. Please install google-generativeai")
+        
+        api_key = getattr(settings, 'GEMINI_API_KEY', None)
+        if not api_key:
+            raise ValueError("Gemini API key not configured")
+        
+        genai.configure(api_key=api_key)
+        self.model = genai.GenerativeModel('gemini-pro')
     
     def generate_questions(self, prompt_data: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -23,25 +33,24 @@ class AIQuestionGenerator:
             Dictionary containing generated questions organized by sections
         """
         try:
-            # Prepare the system prompt
+            # Prepare the complete prompt (system + user)
             system_prompt = self._get_system_prompt()
-            
-            # Prepare the user prompt
             user_prompt = self._prepare_user_prompt(prompt_data)
             
-            # Call OpenAI API
-            response = openai.ChatCompletion.create(
-                model="gpt-3.5-turbo",
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ],
-                temperature=0.7,
-                max_tokens=3000
+            # Combine system and user prompts for Gemini
+            full_prompt = f"{system_prompt}\n\n{user_prompt}"
+            
+            # Call Gemini API
+            response = self.model.generate_content(
+                full_prompt,
+                generation_config=genai.types.GenerationConfig(
+                    temperature=0.7,
+                    max_output_tokens=4000,
+                )
             )
             
             # Parse the response
-            generated_content = response.choices[0].message.content
+            generated_content = response.text
             
             # Try to parse as JSON, fallback to text parsing if needed
             try:
