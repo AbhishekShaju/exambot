@@ -113,6 +113,10 @@ class QuestionPaper(models.Model):
     """Question Paper model to store generated question papers"""
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True, null=True)
+    college_name = models.CharField(max_length=255, blank=True, null=True, help_text="Name of the college/institution")
+    course_name = models.CharField(max_length=255, blank=True, null=True, help_text="Course/Program name")
+    semester = models.CharField(max_length=50, blank=True, null=True, help_text="Semester/Year")
+    exam_date = models.DateField(blank=True, null=True, help_text="Date of examination")
     subject = models.ForeignKey(Subject, on_delete=models.CASCADE, related_name='question_papers')
     topics = models.ManyToManyField(Topic, related_name='question_papers')
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='question_papers')

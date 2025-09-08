@@ -39,20 +39,45 @@ class Command(BaseCommand):
                 ]
             }
             
-            self.stdout.write('Testing Gemini AI integration...')
+            self.stdout.write('Testing full question paper creation...')
             
-            # Generate questions
-            result = ai_generator.generate_questions(test_data)
+            # Test full question paper creation
+            from exambot.ai_service import QuestionPaperAIService
+            from exambot.models import User
+            
+            # Get or create test user
+            test_user, created = User.objects.get_or_create(
+                email='test@example.com',
+                defaults={
+                    'first_name': 'Test',
+                    'last_name': 'User',
+                    'user_type': 'TEACHER'
+                }
+            )
+            
+            ai_service = QuestionPaperAIService(test_user)
+            question_paper = ai_service.create_ai_question_paper(test_data)
             
             self.stdout.write(
-                self.style.SUCCESS('✓ Gemini AI integration successful!')
+                self.style.SUCCESS('✓ Full question paper creation successful!')
             )
-            self.stdout.write(f'Generated {len(result.get("sections", []))} sections')
+            self.stdout.write(f'Question Paper ID: {question_paper.id}')
+            self.stdout.write(f'Title: {question_paper.title}')
+            self.stdout.write(f'Sections: {question_paper.sections.count()}')
             
-            # Print first question as example
-            if result.get('sections') and result['sections'][0].get('questions'):
-                first_question = result['sections'][0]['questions'][0]
-                self.stdout.write(f'Sample question: {first_question.get("text", "N/A")}')
+            # Count total questions
+            total_questions = 0
+            for section in question_paper.sections.all():
+                questions_count = section.section_questions.count()
+                total_questions += questions_count
+                self.stdout.write(f'Section "{section.title}": {questions_count} questions')
+                
+                # Show first question from each section
+                first_sq = section.section_questions.first()
+                if first_sq:
+                    self.stdout.write(f'  Sample: {first_sq.question.text[:80]}...')
+            
+            self.stdout.write(f'Total questions created: {total_questions}')
             
         except Exception as e:
             self.stdout.write(

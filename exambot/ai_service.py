@@ -20,7 +20,7 @@ class AIQuestionGenerator:
             raise ValueError("Gemini API key not configured")
         
         genai.configure(api_key=api_key)
-        self.model = genai.GenerativeModel('gemini-pro')
+        self.model = genai.GenerativeModel('gemini-1.5-flash')
     
     def generate_questions(self, prompt_data: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -33,12 +33,16 @@ class AIQuestionGenerator:
             Dictionary containing generated questions organized by sections
         """
         try:
+            print(f"DEBUG: Starting question generation with data: {prompt_data}")
+            
             # Prepare the complete prompt (system + user)
             system_prompt = self._get_system_prompt()
             user_prompt = self._prepare_user_prompt(prompt_data)
             
             # Combine system and user prompts for Gemini
             full_prompt = f"{system_prompt}\n\n{user_prompt}"
+            
+            print(f"DEBUG: Generated prompt length: {len(full_prompt)}")
             
             # Call Gemini API
             response = self.model.generate_content(
@@ -49,18 +53,35 @@ class AIQuestionGenerator:
                 )
             )
             
+            print(f"DEBUG: Received response from Gemini")
+            
             # Parse the response
             generated_content = response.text
             
+            print(f"DEBUG: Generated content length: {len(generated_content)}")
+            print(f"DEBUG: Raw response content: {generated_content[:500]}...")
+            
             # Try to parse as JSON, fallback to text parsing if needed
             try:
-                questions_data = json.loads(generated_content)
-            except json.JSONDecodeError:
+                # Clean the response - remove markdown code blocks if present
+                cleaned_content = generated_content.strip()
+                if cleaned_content.startswith('```json'):
+                    cleaned_content = cleaned_content[7:]  # Remove ```json
+                if cleaned_content.endswith('```'):
+                    cleaned_content = cleaned_content[:-3]  # Remove ```
+                cleaned_content = cleaned_content.strip()
+                
+                questions_data = json.loads(cleaned_content)
+                print(f"DEBUG: Successfully parsed JSON response")
+            except json.JSONDecodeError as e:
+                print(f"DEBUG: JSON parsing failed: {str(e)}")
+                print(f"DEBUG: Cleaned content: {cleaned_content[:200]}...")
                 questions_data = self._parse_text_response(generated_content)
             
             return questions_data
             
         except Exception as e:
+            print(f"DEBUG: Error in generate_questions: {str(e)}")
             raise Exception(f"Failed to generate questions: {str(e)}")
     
     def _get_system_prompt(self) -> str:
@@ -233,6 +254,14 @@ class QuestionPaperAIService:
                     # For now, assign to the first topic. In a more sophisticated system,
                     # you might want to analyze the question content to determine the best topic
                     topic = topics[0]
+                else:
+                    # If no topics provided, create a default topic for this subject
+                    from .models import Topic
+                    topic, created = Topic.objects.get_or_create(
+                        subject=validated_data['subject'],
+                        name='General',
+                        defaults={'description': 'General questions for this subject'}
+                    )
                 
                 # Create the question
                 question = Question.objects.create(

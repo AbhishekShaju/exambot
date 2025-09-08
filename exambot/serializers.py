@@ -104,6 +104,14 @@ class QuestionPaperSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ('created_by', 'created_at', 'updated_at')
     
+    def validate_exam_date(self, value):
+        """Validate that exam date is not in the past"""
+        if value:
+            from django.utils import timezone
+            if value < timezone.now().date():
+                raise serializers.ValidationError("Exam date cannot be in the past.")
+        return value
+    
     def create(self, validated_data):
         # Extract topics data
         topics_data = validated_data.pop('topics', [])
@@ -132,10 +140,7 @@ class QuestionPaperGenerateSerializer(serializers.Serializer):
     duration_minutes = serializers.IntegerField(min_value=1)
     instructions = serializers.CharField(required=False, allow_blank=True)
     sections = serializers.ListField(
-        child=serializers.DictField(
-            child=serializers.CharField(),
-            allow_empty=False
-        ),
+        child=serializers.DictField(),
         required=True
     )
     
@@ -172,6 +177,22 @@ class QuestionPaperGenerateSerializer(serializers.Serializer):
                     raise serializers.ValidationError(
                         "Each question must have a 'difficulty' field."
                     )
+                    
+                # Validate count and marks are numbers
+                try:
+                    int(question['count'])
+                except (ValueError, TypeError):
+                    raise serializers.ValidationError(
+                        "Question 'count' must be a valid number."
+                    )
+                    
+                if 'marks' in question:
+                    try:
+                        int(question['marks'])
+                    except (ValueError, TypeError):
+                        raise serializers.ValidationError(
+                            "Question 'marks' must be a valid number."
+                        )
                     
         return data
 

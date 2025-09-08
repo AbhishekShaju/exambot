@@ -44,21 +44,15 @@ jwt_auth_patterns = [
     path('token/verify/', TokenVerifyView.as_view(), name='token_verify'),
 ]
 
-# API URL patterns
-api_patterns = [
-    # API v1
-    path('v1/', include('exambot.urls')),
-    
-    # Authentication
-    path('auth/', include(jwt_auth_patterns)),
-]
-
 urlpatterns = [
     # Admin site
     path('admin/', admin.site.urls),
     
-    # API
-    path('api/', include(api_patterns)),
+    # API v1 - Main API endpoints
+    path('api/v1/', include('exambot.urls')),
+    
+    # Authentication endpoints
+    path('api/auth/', include(jwt_auth_patterns)),
 ]
 
 # Add API documentation URLs if drf-yasg is available

@@ -317,6 +317,18 @@ class QuestionPaperViewSet(viewsets.ModelViewSet):
         if not self.request.user.is_staff and self.request.user.user_type != 'ADMIN':
             queryset = queryset.filter(created_by=self.request.user)
         return queryset
+    
+    def perform_update(self, serializer):
+        """Log activity when question paper is updated"""
+        question_paper = serializer.save()
+        log_activity(
+            user=self.request.user,
+            action='UPDATE',
+            model_name='QuestionPaper',
+            object_id=question_paper.id,
+            description=f'Updated question paper: {question_paper.title}',
+            request=self.request
+        )
 
 
 # Question Paper Generation
@@ -352,6 +364,11 @@ class GenerateQuestionPaperView(APIView):
                     {'error': str(e)},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
                 )
+        else:
+            return Response(
+                {'error': 'Validation failed', 'details': serializer.errors},
+                status=status.HTTP_400_BAD_REQUEST
+            )
         
     def get(self, request, pk):
         if not REPORTLAB_AVAILABLE:
@@ -650,7 +667,7 @@ class AIPromptTemplateViewSet(viewsets.ModelViewSet):
 
 
 # Utility function to log activities
-@api_view(['GET'])
+@api_view(['GET', 'POST'])
 @permission_classes([permissions.AllowAny])
 def test_gemini_api(request):
     """Test endpoint to verify Gemini AI integration"""
@@ -662,9 +679,77 @@ def test_gemini_api(request):
             }, status=status.HTTP_501_NOT_IMPLEMENTED)
         
         from .ai_service import AIQuestionGenerator
+        from .models import Subject
         
         # Try to initialize the AI generator
         ai_generator = AIQuestionGenerator()
+        
+        if request.method == 'POST':
+            # Test actual question paper creation (full end-to-end test)
+            from .ai_service import QuestionPaperAIService
+            
+            subject, created = Subject.objects.get_or_create(
+                name='Mathematics',
+                defaults={'description': 'Basic Mathematics'}
+            )
+            
+            # Get or create a test user
+            test_user, created = User.objects.get_or_create(
+                email='test@example.com',
+                defaults={
+                    'first_name': 'Test',
+                    'last_name': 'User',
+                    'user_type': 'TEACHER'
+                }
+            )
+            
+            test_data = {
+                'subject': subject,
+                'topics': [],
+                'title': 'Test AI Question Paper',
+                'total_marks': 20,
+                'duration_minutes': 60,
+                'sections': [
+                    {
+                        'title': 'Section A',
+                        'description': 'Multiple Choice Questions',
+                        'questions': [
+                            {
+                                'type': 'MCQ',
+                                'count': 2,
+                                'difficulty': 'EASY',
+                                'marks': 2
+                            }
+                        ]
+                    }
+                ]
+            }
+            
+            # Test full question paper creation
+            ai_service = QuestionPaperAIService(test_user)
+            question_paper = ai_service.create_ai_question_paper(test_data)
+            
+            # Get the created questions for response
+            questions_created = []
+            for section in question_paper.sections.all():
+                for sq in section.section_questions.all():
+                    questions_created.append({
+                        'text': sq.question.text,
+                        'type': sq.question.question_type,
+                        'difficulty': sq.question.difficulty,
+                        'marks': sq.question.marks,
+                        'topic': sq.question.topic.name,
+                        'options': sq.question.options
+                    })
+            
+            return Response({
+                'status': 'success',
+                'message': 'Full question paper creation test successful!',
+                'question_paper_id': question_paper.id,
+                'title': question_paper.title,
+                'total_questions': len(questions_created),
+                'questions': questions_created
+            })
         
         return Response({
             'status': 'success',
